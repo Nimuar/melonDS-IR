@@ -20,6 +20,7 @@
 #define EMUINSTANCE_H
 
 #include <SDL2/SDL.h>
+#include <atomic>
 
 #include "Platform.h"
 #include "main.h"
@@ -294,6 +295,14 @@ public:
     bool fastForwardToggled;
     bool slowmoToggled;
     bool doAudioSync;
+
+    static constexpr melonDS::u64 kIRActiveTimeoutMS = 2000;
+    std::atomic<melonDS::u64> irLastActivityMS{0};
+    bool isIRActive() const
+    {
+        const melonDS::u64 lastActivityMS = irLastActivityMS.load(std::memory_order_relaxed);
+        return lastActivityMS != 0 && (melonDS::Platform::GetMSCount() - lastActivityMS) < kIRActiveTimeoutMS;
+    }
 private:
 
     std::unique_ptr<melonDS::Savestate> backupState;

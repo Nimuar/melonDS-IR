@@ -446,7 +446,17 @@ u8 IR_Direct_RecievePacket(char* data, int len,void * userdata){
 
 
 //--------------------------------Global
-static int lastIRMode = -1; // Track previous mode
+enum IRModeType : int
+{
+    IRMode_Unset  = -1,
+    IRMode_None   = 0,
+    IRMode_Serial = 1,
+    IRMode_TCP    = 2,
+    IRMode_Direct = 3,
+    IRMode_Count
+};
+
+static int lastIRMode = IRMode_Unset; // Track previous mode
 
 u8 IR_SendPacket(char* data, int len, void * userdata){
     EmuInstance* inst = (EmuInstance*)userdata;
@@ -456,9 +466,9 @@ u8 IR_SendPacket(char* data, int len, void * userdata){
 
     // Cleanup when mode changes
     if (IRMode != lastIRMode) {
-        if (lastIRMode == 1) {
+        if (lastIRMode == IRMode_Serial) {
             IR_CloseSerialPort();
-        } else if (lastIRMode == 2) {
+        } else if (lastIRMode == IRMode_TCP) {
             IR_CloseTCP();
         }
     }
@@ -466,10 +476,15 @@ u8 IR_SendPacket(char* data, int len, void * userdata){
 
     //printf("Trying to send IR Packet in mode: %d\n", IRMode);
 
-    if (IRMode == 0) return 0;
-    if (IRMode == 1) return IR_Serial_SendPacket(data, len, userdata);
-    if (IRMode == 2) return IR_TCP_SendPacket(data, len, userdata);
-    if (IRMode == 3) return IR_Direct_SendPacket(data,len,userdata);
+    if (IRMode == IRMode_None) return 0;
+    if (inst && data != nullptr && len > 0 &&
+        ((IRMode != IRMode_TCP) || (sock != nullptr && sock->state() == QAbstractSocket::ConnectedState)))
+    {
+        inst->irLastActivityMS.store(GetMSCount(), std::memory_order_relaxed);
+    }
+    if (IRMode == IRMode_Serial) return IR_Serial_SendPacket(data, len, userdata);
+    if (IRMode == IRMode_TCP) return IR_TCP_SendPacket(data, len, userdata);
+    if (IRMode == IRMode_Direct) return IR_Direct_SendPacket(data,len,userdata);
     return 0;
 }
 u8 IR_RecievePacket(char* data, int len, void * userdata){
@@ -480,9 +495,9 @@ u8 IR_RecievePacket(char* data, int len, void * userdata){
 
     // Cleanup when mode changes
     if (IRMode != lastIRMode) {
-        if (lastIRMode == 1) {
+        if (lastIRMode == IRMode_Serial) {
             IR_CloseSerialPort();
-        } else if (lastIRMode == 2) {
+        } else if (lastIRMode == IRMode_TCP) {
             IR_CloseTCP();
         }
     }
@@ -490,11 +505,14 @@ u8 IR_RecievePacket(char* data, int len, void * userdata){
 
     //printf("Trying to recieve IR Packet in mode: %d\n", IRMode);
 
-    if (IRMode == 0) return 0;
-    if (IRMode == 1) return IR_Serial_RecievePacket(data, len, userdata);
-    if (IRMode == 2) return IR_TCP_RecievePacket(data, len, userdata);
-    if (IRMode == 3) return IR_Direct_RecievePacket(data, len, userdata);
-    return 0;
+    if (IRMode == IRMode_None) return 0;
+    u8 ret = 0;
+    if (IRMode == IRMode_Serial) ret = IR_Serial_RecievePacket(data, len, userdata);
+    else if (IRMode == IRMode_TCP) ret = IR_TCP_RecievePacket(data, len, userdata);
+    else if (IRMode == IRMode_Direct) ret = IR_Direct_RecievePacket(data, len, userdata);
+    if (ret > 0 && inst)
+        inst->irLastActivityMS.store(GetMSCount(), std::memory_order_relaxed);
+    return ret;
 }
 
 
